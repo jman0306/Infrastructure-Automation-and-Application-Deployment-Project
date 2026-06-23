@@ -1,0 +1,95 @@
+# Parte del desarrollo fue asistido por ChatGPT (OpenAI) para depuración y mejora del código.
+# Fecha: Junio 2026
+---
+- name: Configurar sistema base para Tomcat en RHEL 8/9
+  hosts: webservice
+  become: yes
+  vars_files:
+    - ../group_vars/vars.yaml
+
+  tasks:
+#################################################
+    - name: Actualizar sistema
+      dnf:
+        name: "*"
+        state: latest
+      when: false   # Cambia a true si quieres actualizar vía repos remotos
+#################################################
+    - name: Crear carpeta /archivos en la VM
+      file:
+        path: /archivos
+        state: directory
+        mode: '0755'
+#################################################
+    - name: Copiar archivos locales a /archivos en la VM
+      copy:
+        src: "../archivos/"
+        dest: /archivos/
+#################################################
+    - name: Instalar paquetes base desde repositorios
+      dnf:
+        name:
+          - tar
+          - unzip
+          - wget
+          - firewalld
+          - policycoreutils-python-utils
+        state: present
+#################################################
+    - name: Activar y levantar firewalld
+      systemd:
+        name: firewalld
+        state: started
+        enabled: yes
+#################################################
+    - name: Crear carpeta /opt/java
+      file:
+        path: /opt/java
+        state: directory
+        mode: '0755'
+#################################################
+    - name: Crear usuario tomcat sin shell y home en /opt/tomcat
+      user:
+        name: tomcat
+        system: yes
+        shell: /bin/false
+        home: /opt/tomcat
+        create_home: yes
+#################################################
+    - name: Instalar JDK 17 desde tar.gz local
+      unarchive:
+        src: "{{ java_rpm }}"
+        dest: /opt/java
+        remote_src: yes
+#################################################
+    - name: Detectar JAVA_HOME real
+      shell: "find /opt/java -type f -name java | head -n 1" # Buscar el ejecutable java
+      register: java_bin_path
+      changed_when: false
+#################################################
+    - name: Definir JAVA_HOME
+      set_fact:
+        java_home: "{{ java_bin_path.stdout | regex_replace('/bin/java$', '') }}" # Obtener JAVA_HOME porque cambia el nombre de la carpeta según la versión
+#################################################
+    - name: Crear enlace estable para Java
+      file:
+        src: "{{ java_home }}"
+        dest: /opt/java/current
+        state: link
+#################################################
+    - name: Crear carpeta para instaladores si no existe
+      file:
+        path: /opt/instaladores
+        state: directory
+        owner: tomcat
+        group: tomcat
+        mode: '0755'
+#################################################    
+    - name: Copiar Apache Tomcat tar.gz desde archivos a /opt/instaladores
+      copy:
+        src: "{{ playbook_dir }}/../archivos/apache-tomcat-10.1.24.tar.gz"
+        dest: /opt/instaladores/apache-tomcat-10.1.24.tar.gz
+        owner: tomcat
+        group: tomcat
+        mode: '0644'
+

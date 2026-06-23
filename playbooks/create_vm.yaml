@@ -1,0 +1,97 @@
+# Parte del desarrollo fue asistido por ChatGPT (OpenAI) para depuración y mejora del código.
+# Fecha: Junio 2026
+---
+- name: Crear máquina virtual en VMware y configurar acceso SSH con usuario ansibleusr 
+  hosts: virtualization_host               # ejecuta el playbook sobre el servidor de virtualización (se debe cambiar por la dirección)
+  gather_facts: false                      # no recopila información del sistema local (por rapidez).
+  vars_files:                              # importa variables de configuración que definiste en un archivo externo
+    - Proyecto_tesina/group_vars/secrets.yaml 
+
+  tasks:
+
+####################################################################################################################
+    - name: Crear VM desde plantilla
+      community.vmware.vmware_guest:        # community.vmware.vmware_guest: permite crear, modificar o eliminar VMs, incluyendo clonarlas desde plantillas.
+        hostname: "{{ vcenter_host }}"      # Dirección o IP del servidor vCenter.
+        username: "{{ vcenter_user }}"      # Usuario con permisos para operar en el servidor VMware.
+        password: "{{ vcenter_password }}"  # Contraseña para autenticarse en VMware.
+        validate_certs: no                  # No valida certificados SSL porque se considera que vCenter usa un certificado autofirmado. SOLO EN PRUEBAS, reduce la seguridad porque acepta la conexión aunque el certificado no esté validado.
+        datacenter: "{{ datacenter }}"      # Nombre del centro de datos donde se ubicará la VM.
+        folder: "/{{ datacenter }}/vm/"     # Ruta dentro del inventario de VMware donde se ubicará la VM.
+        name: "Proyect-VM"                  # Nombre de la nueva máquina virtual
+        template: "{{ vm_template_name }}"  # Nombre de la plantilla 
+        cluster: "{{ cluster_name }}"       # Nombre del clúster dentro del datacenter donde se desplegará la VM.
+        state: poweredon                    # VM quedará encendida ("powered on").
+        hardware:
+          memory_mb: 4096                   # RAM
+          num_cpus: 2                       # CPU
+          scsi: paravirtual                 # Un controlador SCSI es lo que la máquina virtual usa para comunicarse con sus discos virtuales. 
+                                            # paravirtual esta optimizado por VMware para ofrecer: Mejor rendimiento de I/O, menor uso de CPU y alta eficiencia en cargas pesadas
+        networks:
+          - name: "VM Network"              # Nombre del switch o red virtual a la que se conecta la VM.
+            ip: "{{ vm_ip }}"               # Dirección IP 
+            netmask: "255.255.255.0"        # Mascara de Red
+            gateway: "{{ vm_gateway }}"     # Gateway
+            type: static                    # IP estática
+        disk:
+          - size_gb: 25                     # Disco
+            type: thin                      # Configuración que solo ocupará el espacio que realmente ocupe la VM, no el total asignado
+            datastore: "{{ datastore }}"    # Nombre del datastore donde se almacenará el disco.
+        customization:
+          hostname: "tomcat-vm"             # Nombre del host que tendrá la VM en su sistema operativo.
+          domain: "example.local"           # Dominio DNS que se asigna a la VM.
+          dns_servers:                      # Lista de servidores DNS que usará la VM.
+            - 8.8.8.8
+            - 8.8.4.4
+        wait_for_ip_address: yes            # Indica que el módulo debe esperar hasta que la VM tenga una IP asignada
+
+####################################################################################################################
+    - name: Esperar a que la máquina responda por SSH
+      wait_for:
+        host: "{{ vm_ip }}"
+        port: 22
+        timeout: 300
+####################################################################################################################
+    - name: Crear usuario ansibleusr en la VM
+      ansible.builtin.user:
+        name: ansibleusr
+        shell: /bin/bash
+        create_home: yes
+        groups: wheel
+
+      delegate_to: "{{ vm_ip }}"
+      remote_user: root
+####################################################################################################################
+    - name: Crear archivo sudoers para ansibleusr (sin contraseña)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/ansibleusr
+        content: "ansibleusr ALL=(ALL) NOPASSWD: ALL\n"
+        owner: root
+        group: root
+        mode: '0440'
+        validate: '/usr/sbin/visudo -cf %s'
+      delegate_to: "{{ vm_ip }}"
+      remote_user: root   
+####################################################################################################################
+    - name: Copiar clave SSH pública al usuario ansibleusr
+      ansible.builtin.authorized_key:
+        user: ansibleusr
+        state: present
+        key: "{{ lookup('file', lookup('env','HOME') + '/.ssh/id_rsa.pub') }}"
+      delegate_to: "{{ vm_ip }}"
+      remote_user: root
+####################################################################################################################
+    - name: Asegurar que el grupo [webservice] exista en el inventario
+      ansible.builtin.blockinfile:
+        path: "/path/to/your/ansible/hosts"
+        block: |
+          [webservice]
+        become: yes
+####################################################################################################################
+    - name: Agregar la VM dentro del grupo [webservice]
+      ansible.builtin.lineinfile:
+        path: "/path/to/your/ansible/hosts"
+        line: "tomcat_servers ansible_host={{ vm_ip }} ansible_user=ansibleusr"
+        insertafter: '\[webservice\]'
+        create: yes
+

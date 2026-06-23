@@ -1,0 +1,31 @@
+# Parte del desarrollo fue asistido por ChatGPT (OpenAI) para automatizar la instalación de Tomcat
+# Fecha: Junio 2026
+---
+- name: Cargar sitio web en Tomcat
+  hosts: webservice
+  become: true
+  tasks:
+#################################################    
+    - name: Copiar archivo WAR del sitio web a Tomcat
+      copy:
+        src: "{{ playbook_dir }}/../archivos/webapp.war"
+        dest: /opt/tomcat/webapps/webapp.war
+        owner: tomcat
+        group: tomcat
+        mode: '0644'
+#################################################
+    - name: Reiniciar Tomcat para desplegar el sitio web
+      systemd:
+        name: tomcat
+        state: restarted
+#################################################
+    - name: Esperar a que la aplicación esté disponible en el puerto 8080
+      wait_for:
+        port: 8080
+        delay: 5
+        timeout: 30
+#################################################
+    - name: Verificar que la app web responde correctamente (HTTP 200)
+      uri:
+        url: http://localhost:8080/webapp/
+        status_code: 200

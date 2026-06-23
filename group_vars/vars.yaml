@@ -1,0 +1,11 @@
+# Para configure_os.yaml
+local_repo_path: /archivos
+java_rpm: "{{ local_repo_path }}/jdk-17_linux-x64_bin.tar.gz"   
+
+# Para install_tomcat.yaml
+tomcat_user: tomcat
+tomcat_group: tomcat
+tomcat_version: 10.1.24
+install_dir: /opt/tomcat
+tomcat_archive_path: /opt/instaladores/apache-tomcat-10.1.24.tar.gz
+systemd_unit_path: /etc/systemd/system/tomcat.service

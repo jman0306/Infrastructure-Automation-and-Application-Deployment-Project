@@ -1,0 +1,62 @@
+# Parte del desarrollo fue asistido por ChatGPT (OpenAI) para automatizar la instalación de Tomcat
+# Fecha: Junio 2026
+---
+- name: Instalar y configurar Apache Tomcat
+  hosts: webservice
+  become: yes
+  vars_files:
+    - ../group_vars/vars.yaml
+
+  tasks:
+#################################################
+    - name: Crear directorio de instalación de Tomcat
+      file:
+        path: "{{ install_dir }}"
+        state: directory
+        owner: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+        mode: '0755'
+#################################################    
+    - name: Extraer Tomcat en /opt/tomcat
+      unarchive:
+        src: "{{ tomcat_archive_path }}"
+        dest: "{{ install_dir }}"
+        remote_src: yes
+        owner: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+        extra_opts: [--strip-components=1]
+#################################################    
+    - name: Dar permisos al directorio de Tomcat
+      file:
+        path: "{{ install_dir }}"
+        recurse: yes
+        owner: "{{ tomcat_user }}"
+        group: "{{ tomcat_group }}"
+#################################################    
+    - name: Copiar archivo de servicio systemd para Tomcat
+      copy:
+        src: "{{ playbook_dir }}/../archivos/systemd-tomcat.service"
+        dest: "{{ systemd_unit_path }}"
+        mode: '0644'
+#################################################    
+    - name: Recargar daemon de systemd
+      systemd:
+        daemon_reload: yes
+#################################################    
+    - name: Habilitar y arrancar Tomcat como servicio
+      systemd:
+        name: tomcat
+        enabled: yes
+        state: started
+#################################################    
+    - name: Permitir puerto 8080 en firewalld
+      firewalld:
+        port: 8080/tcp
+        permanent: yes
+        state: enabled
+        immediate: yes
+#################################################    
+    - name: Confirmar que el puerto 8080 está escuchando
+      wait_for:
+        port: 8080
+        timeout: 30
